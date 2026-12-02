@@ -1,0 +1,80 @@
+# 定期檢查雲端硬碟「錄音/逐字稿」，有新的訪談錄音就送到 Kaggle 免費 GPU 產生逐字稿。
+# 一次性設定請見「自動處理說明.md」。
+name: 自動逐字稿
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # 每 3 小時檢查一次（UTC 時間；台灣時間每天 2:17、5:17、8:17…）
+  workflow_dispatch:
+    inputs:
+      update_auth:
+        description: "重新上傳雲端硬碟授權（換過 RCLONE_CONF 時勾選）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: auto-transcribe
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      RCLONE_CONFIG: ${{ runner.temp }}/rclone.conf
+      # 以下可在 Settings → Secrets and variables → Actions → Variables 調整（不設定就用預設值）
+      MMS_START_NUMBER: ${{ vars.MMS_START_NUMBER || '10' }}
+      MMS_SETTLE_MINUTES: ${{ vars.MMS_SETTLE_MINUTES || '30' }}
+      MMS_MAX_PER_RUN: ${{ vars.MMS_MAX_PER_RUN || '6' }}
+      MMS_NUM_SPEAKERS: ${{ vars.MMS_NUM_SPEAKERS }}
+      MMS_HOTWORDS: ${{ vars.MMS_HOTWORDS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 檢查設定
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          missing=""
+          [ -z "$KAGGLE_USERNAME" ] && missing="$missing KAGGLE_USERNAME"
+          [ -z "$KAGGLE_API_TOKEN" ] && missing="$missing KAGGLE_API_TOKEN"
+          [ -z "$RCLONE_CONF" ] && missing="$missing RCLONE_CONF"
+          if [ -n "$missing" ]; then
+            echo "::error::缺少 GitHub Secrets：$missing（設定方式見 自動處理說明.md）"
+            exit 1
+          fi
+          printf '%s\n' "$RCLONE_CONF" > "$RCLONE_CONFIG"
+          chmod 600 "$RCLONE_CONFIG"
+
+      - name: 安裝工具
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
+          pip install -q kaggle numpy
+
+      - name: 檢查有沒有新的訪談錄音
+        id: scan
+        run: python -m auto.scan --github-output
+
+      - name: 送到 Kaggle GPU 處理
+        if: steps.scan.outputs.pending != '0' || inputs.update_auth
+        env:
+          MMS_PENDING: ${{ steps.scan.outputs.pending }}
+        run: |
+          if [ "${{ inputs.update_auth }}" = "true" ]; then
+            python -m auto.launch --update-auth
+          else
+            python -m auto.launch
+          fi
+
+      - name: 清除授權檔
+        if: always()
+        run: rm -f "$RCLONE_CONFIG"
