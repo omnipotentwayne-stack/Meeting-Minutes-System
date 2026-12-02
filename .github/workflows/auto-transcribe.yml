@@ -79,3 +79,22 @@ jobs:
       - name: 清除授權檔
         if: always()
         run: rm -f "$RCLONE_CONFIG"
+
+  # 公開 repo 連續 60 天沒有活動，GitHub 會自動停用排程。
+  # 每天一次呼叫 API 重新啟用自己，讓 60 天重新起算（不會產生 commit，也不碰雲端硬碟）。
+  keepalive:
+    if: github.event_name == 'schedule' && github.event.schedule == '17 */3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 重新啟用 workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 只在台灣時間早上 8 點那次執行（UTC 0 點）
+          if [ "$(date -u +%H)" = "00" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/auto-transcribe.yml/enable"
+            echo "已重新啟用排程"
+          fi
