@@ -22,6 +22,7 @@ class Job:
     folder: str                 # 資料夾名稱，例如「10王小明_某公司經理」
     number: int
     audio: list[dict] = field(default_factory=list)  # rclone lsjson 項目（Path 為相對路徑）
+    failures: int = 0           # 之前失敗過幾次
 
     @property
     def title(self) -> str:
@@ -53,7 +54,7 @@ def is_audio(name: str) -> bool:
 
 
 def is_done(files: list[dict]) -> bool:
-    """已有逐字稿、處理資料或自動處理紀錄，就視為處理過。"""
+    """已有逐字稿、處理資料或成功紀錄，就視為處理過。"""
     for f in files:
         name = f.get("Name", "")
         if is_audio(name):
@@ -63,12 +64,19 @@ def is_done(files: list[dict]) -> bool:
     return False
 
 
+def count_failures(files: list[dict]) -> int:
+    return sum(1 for f in files if f.get("Name", "").startswith(settings.FAIL_PREFIX))
+
+
 def classify(folder: str, files: list[dict], now: datetime) -> tuple[str, Job | None]:
-    """回傳（狀態, Job）。狀態：pending / done / no_audio / uploading。"""
+    """回傳（狀態, Job）。狀態：pending / done / gave_up / no_audio / uploading。"""
     m = _NUM.match(folder)
     job = Job(folder, int(m.group(1)) if m else -1)
     if is_done(files):
         return "done", None
+    job.failures = count_failures(files)
+    if job.failures >= settings.MAX_RETRIES:
+        return "gave_up", None
     job.audio = [f for f in files if is_audio(f.get("Name", ""))]
     if not job.audio:
         return "no_audio", None
@@ -89,7 +97,8 @@ def find_pending(now: datetime | None = None, verbose=True) -> list[Job]:
         status, job = classify(d["Name"], drive.list_files(d["Name"]), now)
         if verbose:
             label = {"pending": "待處理", "done": "已處理", "no_audio": "還沒有錄音",
-                     "uploading": "錄音剛上傳，下次再處理"}[status]
+                     "uploading": "錄音剛上傳，下次再處理",
+                     "gave_up": f"已失敗 {settings.MAX_RETRIES} 次，暫停自動重試"}[status]
             print(f"  第 {int(m.group(1)):02d} 號：{label}")
         if job:
             jobs.append(job)

@@ -42,5 +42,18 @@ def download(folder: str, rel_path: str, dest: Path) -> Path:
     return dest
 
 
-def upload(local: Path, folder: str, name: str | None = None) -> None:
-    _rclone("copyto", str(local), _remote(folder, name or local.name))
+def exists(folder: str, name: str) -> bool:
+    out = _rclone("lsjson", _remote(folder), "--files-only", "--max-depth", "1")
+    return any(f.get("Name") == name for f in json.loads(out or "[]"))
+
+
+def upload(local: Path, folder: str, name: str | None = None) -> str:
+    """上傳檔案。雲端已有同名檔案時，絕不覆蓋，改存成「檔名（自動2）」等新名字。"""
+    name = name or local.name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    final, n = name, 1
+    while exists(folder, final):
+        n += 1
+        final = f"{stem}（自動{n}）{suffix}"
+    _rclone("copyto", "--immutable", str(local), _remote(folder, final))
+    return final

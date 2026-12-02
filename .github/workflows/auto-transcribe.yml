@@ -31,6 +31,7 @@ jobs:
       MMS_START_NUMBER: ${{ vars.MMS_START_NUMBER || '10' }}
       MMS_SETTLE_MINUTES: ${{ vars.MMS_SETTLE_MINUTES || '30' }}
       MMS_MAX_PER_RUN: ${{ vars.MMS_MAX_PER_RUN || '6' }}
+      MMS_MAX_RETRIES: ${{ vars.MMS_MAX_RETRIES || '3' }}
       MMS_NUM_SPEAKERS: ${{ vars.MMS_NUM_SPEAKERS }}
       MMS_HOTWORDS: ${{ vars.MMS_HOTWORDS }}
     steps:

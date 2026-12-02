@@ -20,8 +20,12 @@ NUM_SPEAKERS = os.getenv("MMS_NUM_SPEAKERS", "").strip()
 # 所有訪談共用的專有名詞（逗號分隔）；資料夾名稱中的姓名與單位會自動加入
 HOTWORDS = os.getenv("MMS_HOTWORDS", "").strip()
 
-# 處理完成後寫入的紀錄檔；存在即代表這個資料夾處理過（成功或失敗）
+# 處理成功後寫入的紀錄檔；存在即代表這個資料夾已處理完成
 LOG_NAME = "_自動處理紀錄.txt"
+# 處理失敗時寫入「_自動處理失敗_1.txt」「_自動處理失敗_2.txt」…（不覆蓋、不刪除舊紀錄）
+FAIL_PREFIX = "_自動處理失敗_"
+# 同一個資料夾最多自動重試幾次；超過就不再嘗試，等人工處理
+MAX_RETRIES = int(os.getenv("MMS_MAX_RETRIES", "3"))
 
 # 檔名包含這些字的錄音視為不完整，優先排除
 EXCLUDE_WORDS = ("不完整", "不全", "中斷", "斷掉", "incomplete", "partial")
