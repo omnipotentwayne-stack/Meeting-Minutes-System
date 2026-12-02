@@ -58,7 +58,7 @@ jobs:
       - name: 安裝工具
         run: |
           curl -fsSL https://rclone.org/install.sh | sudo bash > /dev/null
-          pip install -q kaggle numpy
+          pip install -q kaggle six numpy
 
       - name: 檢查有沒有新的訪談錄音
         id: scan
