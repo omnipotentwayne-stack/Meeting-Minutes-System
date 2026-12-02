@@ -26,7 +26,7 @@ jobs:
     env:
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-      RCLONE_CONFIG: ${{ runner.temp }}/rclone.conf
+      RCLONE_CONFIG: /tmp/mms-rclone.conf
       # 以下可在 Settings → Secrets and variables → Actions → Variables 調整（不設定就用預設值）
       MMS_START_NUMBER: ${{ vars.MMS_START_NUMBER || '10' }}
       MMS_SETTLE_MINUTES: ${{ vars.MMS_SETTLE_MINUTES || '30' }}
