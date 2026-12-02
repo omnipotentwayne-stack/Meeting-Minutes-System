@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 KERNEL_SLUG = os.getenv("MMS_KERNEL_SLUG", "mms-auto-transcribe")
 DATASET_SLUG = os.getenv("MMS_DATASET_SLUG", "mms-drive-auth")
 # 這些設定會一起送到 Kaggle（不含任何金鑰）
-PASS_ENV = ("MMS_START_NUMBER", "MMS_SETTLE_MINUTES", "MMS_MAX_PER_RUN", "MMS_NUM_SPEAKERS", "MMS_HOTWORDS")
+PASS_ENV = ("MMS_START_NUMBER", "MMS_SETTLE_MINUTES", "MMS_MAX_PER_RUN", "MMS_MAX_RETRIES", "MMS_NUM_SPEAKERS", "MMS_HOTWORDS")
 
 
 def kaggle(*args: str, check=True) -> subprocess.CompletedProcess:

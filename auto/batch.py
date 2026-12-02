@@ -126,7 +126,7 @@ def process_job(job: scan.Job) -> bool:
         ok = True
     except Exception as e:
         log += ["❌ 處理失敗：", "".join(traceback.format_exception_only(type(e), e)).strip(),
-                "", "若要重新處理，請刪除這個紀錄檔，下次排程會再試一次。"]
+                "", f"下次排程會自動重試（最多 {settings.MAX_RETRIES} 次）；之前的紀錄都會保留。"]
         traceback.print_exc()
 
     # 3. 上傳結果（失敗時也上傳已完成的部分，例如逐字稿已產生但摘要失敗）
@@ -136,15 +136,14 @@ def process_job(job: scan.Job) -> bool:
             if (p.is_file() and not scan.is_audio(p.name)
                     and not p.name.endswith(("_處理進度.json", "_摘要進度.json", ".tmp"))):
                 try:
-                    drive.upload(p, job.folder)
-                    uploaded.append(p.name)
+                    uploaded.append(drive.upload(p, job.folder))
                 except Exception as e:
                     log.append(f"⚠️ 上傳失敗：{p.name}（{e}）")
     log += ["", "已存入此資料夾：", *[f"  {n}" for n in uploaded],
             "", f"耗時 {int(time.time() - t0) // 60} 分鐘（{_now()} 結束）",
             "", "⚠️ AI 產生的逐字稿與會議記錄僅供參考，引用前請對照錄音覆核。",
             "講者標示為「講者 1」「講者 2」；要改成真實姓名，可在 Colab 版筆記本用步驟 4。"]
-    lp = work / settings.LOG_NAME
+    lp = work / (settings.LOG_NAME if ok else f"{settings.FAIL_PREFIX}{job.failures + 1}.txt")
     lp.write_text("\n".join(log), "utf-8")
     drive.upload(lp, job.folder)
     shutil.rmtree(work, ignore_errors=True)
