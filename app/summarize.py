@@ -101,6 +101,24 @@ def unload_llm():
         pass
 
 
+PREFILL_BLOCK = 1024  # 分段預先填入時每段的 token 數
+
+
+def _prefill(model, ids, block: int):
+    """把提示（最後一個 token 除外）分段送入模型，建立 KV 快取，回傳快取。
+    提示不長時回傳 None（直接交給 generate 處理）。"""
+    n = ids.shape[1] - 1  # 最後一個 token 留給 generate 產生第一個輸出
+    if n <= block:
+        return None
+    from transformers import DynamicCache
+    cache = DynamicCache()
+    base = model.get_decoder() if hasattr(model, "get_decoder") else model.model
+    for s in range(0, n, block):
+        # 只跑主體（不算整段的詞表 logits），注意力只在本段 × 已快取長度上計算
+        base(input_ids=ids[:, s:min(s + block, n)], past_key_values=cache, use_cache=True)
+    return cache
+
+
 def _generate(messages, max_tokens) -> str:
     llm = get_llm()
     if config.LLM_BACKEND == "transformers":
@@ -113,14 +131,19 @@ def _generate(messages, max_tokens) -> str:
         for attempt in range(2):
             try:
                 with torch.inference_mode():
+                    # 長提示分段預先填入快取（chunked prefill）：一次處理整段長提示時，
+                    # T4 上的注意力矩陣可能一次要 10～15 GiB（06、09 號曾因此 CUDA OOM）
+                    cache = _prefill(model, ids, PREFILL_BLOCK if attempt == 0 else PREFILL_BLOCK // 4)
+                    kw = {"past_key_values": cache} if cache is not None else {}
                     out = model.generate(ids, attention_mask=mask,
                                          max_new_tokens=max_tokens, do_sample=True,
                                          temperature=0.2, top_p=0.9, repetition_penalty=1.05,
-                                         pad_token_id=tok.eos_token_id)
+                                         pad_token_id=tok.eos_token_id, **kw)
                 break
             except torch.OutOfMemoryError:
-                # GPU 記憶體不足：釋放暫存後再試一次（只重試一次）
+                # GPU 記憶體不足：釋放暫存後以更小的分段再試一次（只重試一次）
                 import gc
+                cache = None
                 gc.collect()
                 torch.cuda.empty_cache()
                 if attempt:
