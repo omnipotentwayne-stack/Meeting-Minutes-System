@@ -7,7 +7,6 @@
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -95,74 +94,7 @@ def _now() -> str:
     return datetime.now(TW).strftime("%Y-%m-%d %H:%M")
 
 
-def _finish(job: scan.Job, work: Path, out: Path, log: list[str], ok: bool, t0: float):
-    """上傳 out/ 內的結果與紀錄檔（雲端已有同名檔時改用新名字，絕不覆蓋）。"""
-    uploaded = []
-    if out.exists():
-        for p in sorted(out.iterdir()):
-            if (p.is_file() and not scan.is_audio(p.name)
-                    and not p.name.endswith(("_處理進度.json", "_摘要進度.json", ".tmp"))):
-                try:
-                    uploaded.append(drive.upload(p, job.folder))
-                except Exception as e:
-                    log.append(f"⚠️ 上傳失敗：{p.name}（{e}）")
-    log += ["", "已存入此資料夾：", *[f"  {n}" for n in uploaded],
-            "", f"耗時 {int(time.time() - t0) // 60} 分鐘（{_now()} 結束）",
-            "", "⚠️ AI 產生的逐字稿與會議記錄僅供參考，引用前請對照錄音覆核。",
-            "講者標示為「講者 1」「講者 2」；要改成真實姓名，可在 Colab 版筆記本用步驟 4。"]
-    lp = work / (settings.LOG_NAME if ok else f"{settings.FAIL_PREFIX}{job.failures + 1}.txt")
-    lp.write_text("\n".join(log), "utf-8")
-    drive.upload(lp, job.folder)
-
-
-def process_minutes(job: scan.Job) -> bool:
-    """逐字稿已完成、只補產生會議記錄：讀「_處理資料.json」，不重新辨識，只新增會議記錄檔。"""
-    from app import colab, export, pipeline, summarize
-    from app.pipeline import Transcript
-
-    try:
-        pipeline.unload_asr()  # 開機自我測試載入的語音辨識模型先讓出 GPU 記憶體
-    except Exception:
-        pass
-
-    work = WORK / f"{job.number:03d}"
-    shutil.rmtree(work, ignore_errors=True)
-    out = work / "out"
-    out.mkdir(parents=True)
-    log = [f"自動處理紀錄（{_now()} 開始）", "",
-           "逐字稿先前已完成，這次只補產生會議記錄（不重新辨識、不更動既有檔案）。", ""]
-    ok = False
-    t0 = time.time()
-    try:
-        item = max(job.data, key=lambda f: f.get("ModTime", ""))  # 最新的處理資料
-        local = drive.download(job.folder, item["Path"], work / "data" / item["Name"])
-        d = json.loads(local.read_text("utf-8"))
-        tr = Transcript.from_dict(d["transcript"])
-        meta = d.get("meta") or {"title": job.title}
-        meta.setdefault("title", job.title)
-        log += [f"使用處理資料：{item['Path']}", ""]
-        minutes = summarize.make_minutes(tr, meta, colab.Progress())
-        title = colab.safe_name(meta["title"])
-        (out / f"{title}_會議記錄.md").write_text(minutes, "utf-8")
-        export.md_to_docx(minutes, str(out / f"{title}_會議記錄.docx"))
-        log += ["✅ 會議記錄已產生"]
-        ok = True
-    except Exception as e:
-        log += ["❌ 補產生會議記錄失敗：", "".join(traceback.format_exception_only(type(e), e)).strip(), "",
-                f"下次排程會再試（最多 {settings.MAX_RETRIES} 次）；逐字稿不受影響。"]
-        traceback.print_exc()
-    _finish(job, work, out, log, ok, t0)
-    shutil.rmtree(work, ignore_errors=True)
-    try:
-        summarize.unload_llm()
-    except Exception:
-        pass
-    return ok
-
-
 def process_job(job: scan.Job) -> bool:
-    if job.minutes_only:
-        return process_minutes(job)
     from app import colab, pipeline
 
     work = WORK / f"{job.number:03d}"
@@ -200,13 +132,28 @@ def process_job(job: scan.Job) -> bool:
     except Exception as e:
         has_tr = out.exists() and any("逐字稿" in p.name for p in out.iterdir())
         log += ["❌ 處理失敗：", "".join(traceback.format_exception_only(type(e), e)).strip(), "",
-                f"逐字稿已完成，只有會議記錄未產生；下次排程會只補產生會議記錄（最多 {settings.MAX_RETRIES} 次），不會重新辨識。"
+                "逐字稿已完成，只有會議記錄未產生；因為已有逐字稿，系統不會自動重試這個資料夾。"
                 if has_tr else
                 f"下次排程會自動重試（最多 {settings.MAX_RETRIES} 次）；之前的紀錄都會保留。"]
         traceback.print_exc()
 
     # 3. 上傳結果（失敗時也上傳已完成的部分，例如逐字稿已產生但摘要失敗）
-    _finish(job, work, out, log, ok, t0)
+    uploaded = []
+    if out.exists():
+        for p in sorted(out.iterdir()):
+            if (p.is_file() and not scan.is_audio(p.name)
+                    and not p.name.endswith(("_處理進度.json", "_摘要進度.json", ".tmp"))):
+                try:
+                    uploaded.append(drive.upload(p, job.folder))
+                except Exception as e:
+                    log.append(f"⚠️ 上傳失敗：{p.name}（{e}）")
+    log += ["", "已存入此資料夾：", *[f"  {n}" for n in uploaded],
+            "", f"耗時 {int(time.time() - t0) // 60} 分鐘（{_now()} 結束）",
+            "", "⚠️ AI 產生的逐字稿與會議記錄僅供參考，引用前請對照錄音覆核。",
+            "講者標示為「講者 1」「講者 2」；要改成真實姓名，可在 Colab 版筆記本用步驟 4。"]
+    lp = work / (settings.LOG_NAME if ok else f"{settings.FAIL_PREFIX}{job.failures + 1}.txt")
+    lp.write_text("\n".join(log), "utf-8")
+    drive.upload(lp, job.folder)
     shutil.rmtree(work, ignore_errors=True)
     return ok
 

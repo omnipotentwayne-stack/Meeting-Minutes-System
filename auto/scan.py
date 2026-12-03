@@ -23,9 +23,6 @@ class Job:
     number: int
     audio: list[dict] = field(default_factory=list)  # rclone lsjson 項目（Path 為相對路徑）
     failures: int = 0           # 之前失敗過幾次
-    # 只補產生會議記錄：逐字稿已完成、但會議記錄先前失敗（例如 GPU 記憶體不足）時使用
-    minutes_only: bool = False
-    data: list[dict] = field(default_factory=list)   # 「*_處理資料.json」項目
 
     @property
     def title(self) -> str:
@@ -71,32 +68,12 @@ def count_failures(files: list[dict]) -> int:
     return sum(1 for f in files if f.get("Name", "").startswith(settings.FAIL_PREFIX))
 
 
-def needs_minutes(files: list[dict]) -> bool:
-    """自動處理過、逐字稿已完成，但會議記錄沒有產生（之前在會議記錄階段失敗）。
-
-    必須同時符合：有「_自動處理失敗_」紀錄、有「_處理資料.json」、沒有成功紀錄、
-    沒有任何檔名含「會議記錄」的檔案。手動處理的資料夾沒有自動處理失敗紀錄，不會被選到。
-    """
-    names = [f.get("Name", "") for f in files]
-    return (any(n.startswith(settings.FAIL_PREFIX) for n in names)
-            and any(n.endswith("_處理資料.json") for n in names)
-            and settings.LOG_NAME not in names
-            and not any("會議記錄" in n for n in names))
-
-
 def classify(folder: str, files: list[dict], now: datetime) -> tuple[str, Job | None]:
-    """回傳（狀態, Job）。狀態：pending / minutes / done / gave_up / no_audio / uploading。"""
+    """回傳（狀態, Job）。狀態：pending / done / gave_up / no_audio / uploading。"""
     m = _NUM.match(folder)
     job = Job(folder, int(m.group(1)) if m else -1)
     if is_done(files):
-        if not needs_minutes(files):
-            return "done", None
-        job.failures = count_failures(files)
-        if job.failures >= settings.MAX_RETRIES:
-            return "gave_up", None
-        job.minutes_only = True
-        job.data = [f for f in files if f.get("Name", "").endswith("_處理資料.json")]
-        return "minutes", job
+        return "done", None
     job.failures = count_failures(files)
     if job.failures >= settings.MAX_RETRIES:
         return "gave_up", None
@@ -120,7 +97,6 @@ def find_pending(now: datetime | None = None, verbose=True) -> list[Job]:
         status, job = classify(d["Name"], drive.list_files(d["Name"]), now)
         if verbose:
             label = {"pending": "待處理", "done": "已處理", "no_audio": "還沒有錄音",
-                     "minutes": "逐字稿已完成，待補產生會議記錄",
                      "uploading": "錄音剛上傳，下次再處理",
                      "gave_up": f"已失敗 {settings.MAX_RETRIES} 次，暫停自動重試"}[status]
             print(f"  第 {int(m.group(1)):02d} 號：{label}")
