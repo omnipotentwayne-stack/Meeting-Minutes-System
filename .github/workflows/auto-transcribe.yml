@@ -4,7 +4,7 @@ name: 自動逐字稿
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # 每 3 小時檢查一次（UTC 時間；台灣時間每天 2:17、5:17、8:17…）
+    - cron: "23 */3 * * *"   # 每 3 小時檢查一次（UTC 時間；台灣時間每天 2:23、5:23、8:23…）
   workflow_dispatch:
     inputs:
       update_auth:
@@ -83,7 +83,7 @@ jobs:
   # 公開 repo 連續 60 天沒有活動，GitHub 會自動停用排程。
   # 每天一次呼叫 API 重新啟用自己，讓 60 天重新起算（不會產生 commit，也不碰雲端硬碟）。
   keepalive:
-    if: github.event_name == 'schedule' && github.event.schedule == '17 */3 * * *'
+    if: github.event_name == 'schedule' && github.event.schedule == '23 */3 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
