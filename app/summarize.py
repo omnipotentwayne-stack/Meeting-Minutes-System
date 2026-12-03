@@ -73,9 +73,11 @@ def get_llm():
                 from transformers import AutoModelForCausalLM, AutoTokenizer
                 tok = AutoTokenizer.from_pretrained(config.LLM_HF_ID)
                 cuda = torch.cuda.is_available()
+                # 有多張 GPU（例如 Kaggle T4 x2）時把模型分散到各張卡，避免單卡記憶體不足（OOM）
+                dmap = ("auto" if torch.cuda.device_count() > 1 else "cuda") if cuda else None
                 model = AutoModelForCausalLM.from_pretrained(
                     config.LLM_HF_ID, torch_dtype=torch.float16 if cuda else torch.float32,
-                    device_map="cuda" if cuda else None)
+                    device_map=dmap)
                 model.eval()
                 _llm = (tok, model)
             else:
@@ -107,11 +109,22 @@ def _generate(messages, max_tokens) -> str:
         enc = tok.apply_chat_template(messages, add_generation_prompt=True, return_dict=True,
                                       return_tensors="pt", enable_thinking=False)
         ids = enc["input_ids"].to(model.device)
-        with torch.inference_mode():
-            out = model.generate(ids, attention_mask=enc["attention_mask"].to(model.device),
-                                 max_new_tokens=max_tokens, do_sample=True,
-                                 temperature=0.2, top_p=0.9, repetition_penalty=1.05,
-                                 pad_token_id=tok.eos_token_id)
+        mask = enc["attention_mask"].to(model.device)
+        for attempt in range(2):
+            try:
+                with torch.inference_mode():
+                    out = model.generate(ids, attention_mask=mask,
+                                         max_new_tokens=max_tokens, do_sample=True,
+                                         temperature=0.2, top_p=0.9, repetition_penalty=1.05,
+                                         pad_token_id=tok.eos_token_id)
+                break
+            except torch.OutOfMemoryError:
+                # GPU 記憶體不足：釋放暫存後再試一次（只重試一次）
+                import gc
+                gc.collect()
+                torch.cuda.empty_cache()
+                if attempt:
+                    raise
         return tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True)
     out = llm.create_chat_completion(messages=messages, temperature=0.2, top_p=0.9,
                                      repeat_penalty=1.1, max_tokens=max_tokens)

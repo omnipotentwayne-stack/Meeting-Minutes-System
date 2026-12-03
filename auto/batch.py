@@ -19,6 +19,9 @@ from pathlib import Path
 from . import drive, scan, settings
 from .select_audio import analyze, choose
 
+# 減少 GPU 記憶體碎片（需在 torch 第一次使用 GPU 前設定）
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 WORK = Path(os.getenv("MMS_WORK_DIR", "/tmp/mms_work"))   # 不放在 /kaggle/working，避免錄音被存成 Kaggle 輸出
 MODELS = Path(os.getenv("MN_MODELS_DIR", "/tmp/mms_models"))
 TW = timezone(timedelta(hours=8))
@@ -62,6 +65,8 @@ def setup_models():
         MN_LLM_BACKEND="transformers",
         MN_LLM_HF_ID="Qwen/Qwen3-4B-Instruct-2507" if gpu else "Qwen/Qwen3-1.7B",
     )
+    # 分段摘要每段字數調小，降低 GPU 記憶體用量（第 10 號曾在產生會議記錄時 CUDA out of memory）
+    os.environ.setdefault("MN_LLM_CHUNK_CHARS", "3000")
     from huggingface_hub import hf_hub_download, snapshot_download
     print("⬇️ 下載模型…")
     snapshot_download("SoybeanMilk/faster-whisper-Breeze-ASR-25", local_dir=MODELS / "breeze-asr-25-ct2",
@@ -125,8 +130,11 @@ def process_job(job: scan.Job) -> bool:
                 f"會議記錄：{'已產生' if minutes else '未產生'}"]
         ok = True
     except Exception as e:
-        log += ["❌ 處理失敗：", "".join(traceback.format_exception_only(type(e), e)).strip(),
-                "", f"下次排程會自動重試（最多 {settings.MAX_RETRIES} 次）；之前的紀錄都會保留。"]
+        has_tr = out.exists() and any("逐字稿" in p.name for p in out.iterdir())
+        log += ["❌ 處理失敗：", "".join(traceback.format_exception_only(type(e), e)).strip(), "",
+                "逐字稿已完成，只有會議記錄未產生；因為已有逐字稿，系統不會自動重試這個資料夾。"
+                if has_tr else
+                f"下次排程會自動重試（最多 {settings.MAX_RETRIES} 次）；之前的紀錄都會保留。"]
         traceback.print_exc()
 
     # 3. 上傳結果（失敗時也上傳已完成的部分，例如逐字稿已產生但摘要失敗）
