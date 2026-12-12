@@ -4,7 +4,9 @@ name: 自動逐字稿
 
 on:
   schedule:
-    - cron: "23 */3 * * *"   # 每 3 小時檢查一次（UTC 時間；台灣時間每天 2:23、5:23、8:23…）
+    # GitHub 排程常延遲或略過（實測每 10～18 小時才跑一次），改成每小時登記一次，提高實際執行頻率。
+    # 沒有新錄音時只做檢查（約 1 分鐘），不會啟動 Kaggle。
+    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       update_auth:
